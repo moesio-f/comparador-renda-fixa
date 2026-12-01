@@ -23,7 +23,7 @@ export const TESOURO_CUSTODY_RATE = 0.002;
 export const TESOURO_SELIC_CUSTODY_EXEMPTION = 10_000;
 
 /** Types exempt from IR for individuals. DEB joins them only when incentivized. */
-const EXEMPT_TYPES: ReadonlySet<AssetType> = new Set(['LCI', 'LCA', 'LIG', 'CRI', 'CRA']);
+const EXEMPT_TYPES: ReadonlySet<AssetType> = new Set(['LCI', 'LCA', 'LIG', 'CRI', 'CRA', 'RV']);
 
 export function irRate(calendarDays: number): number {
   return IR_BRACKETS.find((b) => calendarDays <= b.upTo)!.rate;

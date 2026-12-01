@@ -3,7 +3,7 @@ import { computeAsset, type AssetResult, type Outcome } from '../engine/result';
 import type { Term } from '../engine/types';
 import { validateAsset, hasErrors, type FieldErrors } from '../engine/validation';
 import type { app as App } from './app.svelte';
-import type { Asset } from './types';
+import type { Asset, SimAsset } from './types';
 
 export interface AssetRow {
   asset: Asset;
@@ -30,6 +30,24 @@ function inputOf(asset: Asset) {
 export function assetRow(app: AppLike, asset: Asset, index: number): AssetRow {
   const days = app.daysTo(asset.maturity);
   const errors = validateAsset({ rate: asset.rate, amount: asset.amount, calendarDays: days });
+  if (hasErrors(errors)) return { asset, index, days, errors, term: null, outcome: null };
+  const term = app.termTo(asset.maturity);
+  return { asset, index, days, errors, term, outcome: computeAsset(inputOf(asset), term, app.indicators) };
+}
+
+export interface SimAssetRow extends AssetRow {
+  asset: SimAsset;
+}
+
+/** Same shape as a comparator row, validating the extra reinvestment rate. */
+export function simAssetRow(app: AppLike, asset: SimAsset, index: number): SimAssetRow {
+  const days = app.daysTo(asset.maturity);
+  const errors = validateAsset({
+    rate: asset.rate,
+    amount: asset.amount,
+    calendarDays: days,
+    reinvestRate: asset.reinvestRate,
+  });
   if (hasErrors(errors)) return { asset, index, days, errors, term: null, outcome: null };
   const term = app.termTo(asset.maturity);
   return { asset, index, days, errors, term, outcome: computeAsset(inputOf(asset), term, app.indicators) };

@@ -7,7 +7,7 @@ Computes gross and net returns of Brazilian fixed-income assets held to maturity
 ## Requirements
 
 ### Requirement: Supported asset types and tax defaults
-The system SHALL support the asset types CDB, LCI, LCA, LIG, LF, CRI, CRA, DEB and Tesouro Direto. Each type SHALL set a default tax regime: CDB, LF, DEB comum and Tesouro Direto are taxed by the regressive IR table, and LCI, LCA, LIG, CRI, CRA and DEB incentivada are exempt for individuals (pessoa física). DEB SHALL expose an "incentivada" flag that switches its regime to exempt.
+The system SHALL support the asset types CDB, LCI, LCA, LIG, LF, CRI, CRA, DEB, Tesouro Direto and Renda Variável. Each type SHALL set a default tax regime: CDB, LF, DEB comum and Tesouro Direto are taxed by the regressive IR table, and LCI, LCA, LIG, CRI, CRA, DEB incentivada and Renda Variável are exempt for individuals (pessoa física). DEB SHALL expose an "incentivada" flag that switches its regime to exempt. Renda Variável SHALL be exempt without a flag.
 
 #### Scenario: LCA defaults to exempt
 - **WHEN** the user adds an LCA
@@ -20,6 +20,10 @@ The system SHALL support the asset types CDB, LCI, LCA, LIG, LF, CRI, CRA, DEB a
 #### Scenario: Common debenture
 - **WHEN** the user adds a DEB without the incentivada flag
 - **THEN** the system applies the regressive IR table
+
+#### Scenario: RV defaults to exempt
+- **WHEN** the user adds a Renda Variável asset
+- **THEN** the system computes it with zero IR and zero IOF regardless of holding period
 
 ### Requirement: Indexers
 The system SHALL support the indexers Pré (annual rate), % do CDI (percentage of CDI), CDI + (CDI plus annual spread), IPCA + (IPCA plus annual spread) and Selic + (Selic plus annual spread). Annual rates SHALL convert to daily rates on a 252 business-day basis. For % do CDI, the daily factor SHALL be `1 + p × ((1 + CDI)^(1/252) − 1)`, compounded over the business days of the term. CDI and Selic SHALL stay constant at the current indicator value for the whole term. IPCA SHALL use the projection of each calendar year for the business days that fall in that year.

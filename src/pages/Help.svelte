@@ -1,7 +1,9 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { addDays } from '../lib/data/business-days';
   import { dailyRate, grossFactor } from '../lib/engine/accrual';
   import { equivalentRate } from '../lib/engine/equivalence';
+  import { computeAsset } from '../lib/engine/result';
   import { IOF_TABLE, IR_BRACKETS, TESOURO_CUSTODY_RATE, TESOURO_SELIC_CUSTODY_EXEMPTION } from '../lib/engine/tax-rules';
   import { formatCurrency, formatDate, formatNumber, formatPercent } from '../lib/format';
   import { FOCUS_URL, SGS, sgsUrl } from '../lib/data/bcb';
@@ -26,6 +28,25 @@
       businessDays: term.businessDays,
       equivalent: eq.ok ? eq.value : null,
     };
+  });
+
+  const simExample = $derived.by(() => {
+    if (cdi === null) return null;
+    const maturity = addDays(app.today, 730);
+    const horizon = addDays(app.today, 1460);
+    const first = computeAsset(
+      { type: 'CDB', indexer: 'CDI_PCT', rate: 1, amount: 10_000 },
+      app.termTo(maturity),
+      app.indicators,
+    );
+    if (!first.ok) return null;
+    const second = computeAsset(
+      { type: 'CDB', indexer: 'CDI_PCT', rate: 1, amount: first.value.net },
+      app.termBetween(maturity, horizon),
+      app.indicators,
+    );
+    if (!second.ok) return null;
+    return { atMaturity: first.value.net, atHorizon: second.value.net };
   });
 
   function sourceText(f: Fetched<{ date: string }>, manual: boolean): string {
@@ -71,6 +92,7 @@
       <a href="#/como-calculamos?secao=equivalencia">Taxa equivalente</a>
       <a href="#/como-calculamos?secao=inflacao-implicita">Inflação implícita</a>
       <a href="#/como-calculamos?secao=grafico">Gráfico</a>
+      <a href="#/como-calculamos?secao=simulador">Simulador</a>
       <a href="#/como-calculamos?secao=dias-uteis">Dias úteis</a>
       <a href="#/como-calculamos?secao=fontes">Fontes</a>
     </nav>
@@ -130,8 +152,8 @@
       </tbody>
     </table>
     <p>
-      São isentos para pessoa física: LCI, LCA, LIG, CRI, CRA e debêntures incentivadas. CDB, LF, debêntures comuns e
-      Tesouro Direto pagam IR.
+      São isentos para pessoa física: LCI, LCA, LIG, CRI, CRA, Renda Variável e debêntures incentivadas. CDB, LF,
+      debêntures comuns e Tesouro Direto pagam IR.
     </p>
   </section>
 
@@ -188,6 +210,27 @@
       Cada ponto mostra quanto você receberia se resgatasse naquela data, com IR, IOF e custódia daquela data. Por isso
       as linhas dos tributados sobem em degraus quando mudam de faixa de IR. LCI, LCA e outros títulos com carência
       não permitem resgate antes do vencimento, e nesses casos a curva é só uma referência.
+    </p>
+  </section>
+
+  <section id="simulador" class="card">
+    <h3>Simulador de carteira</h3>
+    <p>
+      Cada ativo rende pela taxa principal até o vencimento e, do vencimento até o horizonte, pela taxa de
+      reinvestimento. O valor reinvestido é o líquido do primeiro trecho, já com IR, IOF e custódia descontados. Sobre
+      o segundo trecho incide IR novo, pela faixa de prazo do reinvestimento. O valor da carteira em cada mês é a soma
+      dos valores líquidos de todos os ativos.
+    </p>
+    {#if simExample}
+      <p class="example">
+        Um CDB de {formatCurrency(10_000)} a 100% do CDI por 2 anos vira
+        {formatCurrency(simExample.atMaturity)} líquidos. Reinvestido a 100% do CDI por mais 2 anos, chega a
+        {formatCurrency(simExample.atHorizon)} no horizonte de 4 anos.
+      </p>
+    {/if}
+    <p class="caveat">
+      Renda Variável é tratada como isenta: a taxa informada é a sua estimativa de retorno líquido. O simulador não
+      ajusta o total pela inflação.
     </p>
   </section>
 

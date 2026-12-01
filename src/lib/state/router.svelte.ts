@@ -1,4 +1,4 @@
-export const ROUTES = ['comparador', 'taxa-equivalente', 'inflacao-implicita', 'como-calculamos'] as const;
+export const ROUTES = ['comparador', 'simulador', 'taxa-equivalente', 'inflacao-implicita', 'como-calculamos'] as const;
 
 export type Route = (typeof ROUTES)[number];
 

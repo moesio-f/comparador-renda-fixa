@@ -13,6 +13,7 @@ export const ASSET_TYPES: { value: AssetType; label: string }[] = [
   { value: 'CRA', label: 'CRA' },
   { value: 'DEB', label: 'Debênture' },
   { value: 'TESOURO', label: 'Tesouro Direto' },
+  { value: 'RV', label: 'Renda Variável' },
 ];
 
 export const INDEXERS: { value: Indexer; label: string }[] = [

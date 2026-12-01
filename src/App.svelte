@@ -9,6 +9,7 @@
   import Comparator from './pages/Comparator.svelte';
   import Equivalence from './pages/Equivalence.svelte';
   import Help from './pages/Help.svelte';
+  import Simulator from './pages/Simulator.svelte';
 
   app.init();
   market.load();
@@ -31,6 +32,7 @@
 
   const NAV: { route: Route; label: string }[] = [
     { route: 'comparador', label: 'Comparador' },
+    { route: 'simulador', label: 'Simulador' },
     { route: 'taxa-equivalente', label: 'Taxa equivalente' },
     { route: 'inflacao-implicita', label: 'Inflação implícita' },
     { route: 'como-calculamos', label: 'Como calculamos' },
@@ -95,6 +97,8 @@
   <div class="page">
     {#if router.route === 'comparador'}
       <Comparator />
+    {:else if router.route === 'simulador'}
+      <Simulator />
     {:else if router.route === 'taxa-equivalente'}
       <Equivalence />
     {:else if router.route === 'inflacao-implicita'}

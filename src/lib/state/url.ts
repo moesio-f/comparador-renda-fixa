@@ -1,5 +1,5 @@
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from 'lz-string';
-import type { AppState } from './types';
+import { defaultState, type AppState } from './types';
 
 const VERSION = 1;
 
@@ -14,7 +14,7 @@ export function decodeState(encoded: string): AppState | null {
     if (!json) return null;
     const { v, ...state } = JSON.parse(json) as { v: unknown } & AppState;
     if (v !== VERSION || !Array.isArray(state.assets) || !state.equivalence || !state.breakeven) return null;
-    return { ...state, overrides: state.overrides ?? {} };
+    return { ...state, simulator: state.simulator ?? defaultState().simulator, overrides: state.overrides ?? {} };
   } catch {
     return null;
   }

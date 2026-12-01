@@ -1,4 +1,4 @@
-export type AssetType = 'CDB' | 'LCI' | 'LCA' | 'LIG' | 'LF' | 'CRI' | 'CRA' | 'DEB' | 'TESOURO';
+export type AssetType = 'CDB' | 'LCI' | 'LCA' | 'LIG' | 'LF' | 'CRI' | 'CRA' | 'DEB' | 'TESOURO' | 'RV';
 
 export type Indexer = 'PRE' | 'CDI_PCT' | 'CDI_PLUS' | 'IPCA_PLUS' | 'SELIC_PLUS';
 

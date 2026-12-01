@@ -14,6 +14,18 @@ export interface Asset {
   incentivized: boolean;
 }
 
+/** Comparator asset plus the two fields the simulator needs after maturity. */
+export type SimAsset = Asset & {
+  reinvestIndexer: Indexer;
+  reinvestRate: number | null;
+};
+
+export interface SimulatorInputs {
+  /** Years. */
+  horizon: number;
+  assets: SimAsset[];
+}
+
 export interface EquivalenceInputs {
   direction: Direction;
   indexer: EquivalenceIndexer;
@@ -36,6 +48,7 @@ export interface Overrides {
 
 export interface AppState {
   assets: Asset[];
+  simulator: SimulatorInputs;
   equivalence: EquivalenceInputs;
   breakeven: BreakevenInputs;
   overrides: Overrides;
@@ -44,6 +57,7 @@ export interface AppState {
 export function defaultState(): AppState {
   return {
     assets: [],
+    simulator: { horizon: 5, assets: [] },
     equivalence: { direction: 'taxed-to-exempt', indexer: 'CDI_PCT', rate: 100, days: 730 },
     breakeven: { fixedRate: 13, ipcaSpread: 7, days: 1095 },
     overrides: {},

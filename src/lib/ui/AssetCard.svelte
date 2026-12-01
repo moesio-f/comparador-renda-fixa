@@ -1,23 +1,52 @@
 <script lang="ts">
   import { addDays } from '../data/business-days';
   import { taxRegime } from '../engine/tax-rules';
+  import type { Indexer } from '../engine/types';
   import { formatCurrency, formatDate } from '../format';
   import { ASSET_TYPES, INDEXERS, assetLabel, durationLabel, rateUnit } from '../labels';
   import { app } from '../state/app.svelte';
   import type { AssetRow } from '../state/results';
+  import type { SimAsset } from '../state/types';
   import NumberInput from './NumberInput.svelte';
 
   interface Props {
     row: AssetRow;
     expanded: boolean;
     ontoggle: () => void;
+    simulator?: boolean;
   }
 
-  let { row, expanded, ontoggle }: Props = $props();
+  let { row, expanded, ontoggle, simulator = false }: Props = $props();
 
   const asset = $derived(row.asset);
+  const sim = $derived(simulator ? (row.asset as SimAsset) : undefined);
   const id = $derived(`ativo-${asset.id}`);
   const exempt = $derived(taxRegime(asset.type, asset.incentivized) === 'exempt');
+
+  // The reinvestment fields follow the primary ones until the user edits them.
+  let reinvestOverridden = $state(false);
+
+  function setIndexer(indexer: Indexer) {
+    asset.indexer = indexer;
+    if (sim && !reinvestOverridden) sim.reinvestIndexer = indexer;
+  }
+
+  function setRate(rate: number | null) {
+    asset.rate = rate;
+    if (sim && !reinvestOverridden) sim.reinvestRate = rate;
+  }
+
+  function setReinvestIndexer(indexer: Indexer) {
+    if (!sim) return;
+    sim.reinvestIndexer = indexer;
+    reinvestOverridden = true;
+  }
+
+  function setReinvestRate(rate: number | null) {
+    if (!sim) return;
+    sim.reinvestRate = rate;
+    reinvestOverridden = true;
+  }
 </script>
 
 <article class="asset card" class:expanded style:--series={`var(--series-${(row.index % 8) + 1})`}>
@@ -43,7 +72,7 @@
       </label>
       <label class="field">
         <span>Indexador</span>
-        <select bind:value={asset.indexer}>
+        <select value={asset.indexer} onchange={(e) => setIndexer(e.currentTarget.value as Indexer)}>
           {#each INDEXERS as i (i.value)}<option value={i.value}>{i.label}</option>{/each}
         </select>
       </label>
@@ -51,7 +80,7 @@
         <span>Taxa</span>
         <NumberInput
           value={asset.rate}
-          onvalue={(v) => (asset.rate = v)}
+          onvalue={setRate}
           suffix={rateUnit(asset.indexer)}
           invalid={!!row.errors.rate}
           describedby={row.errors.rate ? `${id}-taxa` : undefined}
@@ -80,6 +109,35 @@
           }}
         />
       </label>
+      {#if sim}
+        <div class="reinvest wide">
+          <p class="section-label">Reinvestimento após vencimento</p>
+          <div class="reinvest-grid">
+            <label class="field">
+              <span>Indexador</span>
+              <select
+                value={sim.reinvestIndexer}
+                onchange={(e) => setReinvestIndexer(e.currentTarget.value as Indexer)}
+              >
+                {#each INDEXERS as i (i.value)}<option value={i.value}>{i.label}</option>{/each}
+              </select>
+            </label>
+            <label class="field">
+              <span>Taxa</span>
+              <NumberInput
+                value={sim.reinvestRate}
+                onvalue={setReinvestRate}
+                suffix={rateUnit(sim.reinvestIndexer)}
+                invalid={!!row.errors.reinvestRate}
+                describedby={row.errors.reinvestRate ? `${id}-reinvest` : undefined}
+              />
+              {#if row.errors.reinvestRate}
+                <span class="error" id={`${id}-reinvest`}>{row.errors.reinvestRate}</span>
+              {/if}
+            </label>
+          </div>
+        </div>
+      {/if}
       <label class="field">
         <span>Prazo em dias corridos</span>
         <NumberInput
@@ -109,8 +167,12 @@
         </label>
       {/if}
       <div class="actions wide">
-        <button class="btn ghost" onclick={() => app.duplicateAsset(asset.id)}>Duplicar</button>
-        <button class="btn ghost danger" onclick={() => app.removeAsset(asset.id)}>Remover</button>
+        <button class="btn ghost" onclick={() => (simulator ? app.duplicateSimAsset(asset.id) : app.duplicateAsset(asset.id))}>
+          Duplicar
+        </button>
+        <button class="btn ghost danger" onclick={() => (simulator ? app.removeSimAsset(asset.id) : app.removeAsset(asset.id))}>
+          Remover
+        </button>
       </div>
     </div>
   {/if}
@@ -198,6 +260,20 @@
     font-size: 14px;
   }
 
+  .reinvest {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+
+  .reinvest-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
   .actions {
     display: flex;
     justify-content: flex-end;
@@ -209,7 +285,8 @@
   }
 
   @media (max-width: 420px) {
-    .form {
+    .form,
+    .reinvest-grid {
       grid-template-columns: 1fr;
     }
   }

@@ -22,7 +22,7 @@ function compute(input: Partial<AssetInput>, t: Term, indicators = ind) {
 }
 
 describe('tax regime', () => {
-  it.each(['LCI', 'LCA', 'LIG', 'CRI', 'CRA'] as const)('%s is exempt', (type) => {
+  it.each(['LCI', 'LCA', 'LIG', 'CRI', 'CRA', 'RV'] as const)('%s is exempt', (type) => {
     expect(taxRegime(type)).toBe('exempt');
   });
 
@@ -193,5 +193,11 @@ describe('validation', () => {
 
   it('rate at -100% or below', () => {
     expect(validateAsset({ rate: -100, amount: 1000, calendarDays: 30 }).rate).toBeDefined();
+  });
+
+  it('reinvestment rate obeys the same bounds when present', () => {
+    expect(validateAsset({ rate: 100, amount: 1000, calendarDays: 30, reinvestRate: null }).reinvestRate).toBeDefined();
+    expect(validateAsset({ rate: 100, amount: 1000, calendarDays: 30, reinvestRate: -100 }).reinvestRate).toBeDefined();
+    expect(validateAsset({ rate: 100, amount: 1000, calendarDays: 30, reinvestRate: 100 })).toEqual({});
   });
 });

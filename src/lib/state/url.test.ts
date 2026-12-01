@@ -1,6 +1,6 @@
 import { compressToEncodedURIComponent } from 'lz-string';
 import { describe, expect, it } from 'vitest';
-import { defaultState, type AppState } from './types';
+import { defaultState, type AppState, type SimAsset } from './types';
 import { decodeState, encodeState } from './url';
 
 const state: AppState = {
@@ -23,6 +23,26 @@ const state: AppState = {
 describe('shareable URL state', () => {
   it('round-trips', () => {
     expect(decodeState(encodeState(state))).toEqual(state);
+  });
+
+  it('round-trips simulator assets and horizon', () => {
+    const simAsset: SimAsset = {
+      id: 's1',
+      name: 'Carteira',
+      type: 'CDB',
+      indexer: 'CDI_PCT',
+      rate: 110,
+      amount: 15000,
+      maturity: '2029-01-10',
+      incentivized: false,
+      reinvestIndexer: 'IPCA_PLUS',
+      reinvestRate: 6,
+    };
+    const withSimulator: AppState = {
+      ...defaultState(),
+      simulator: { horizon: 10, assets: [simAsset] },
+    };
+    expect(decodeState(encodeState(withSimulator))).toEqual(withSimulator);
   });
 
   it('stays URL-safe', () => {
