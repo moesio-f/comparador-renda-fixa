@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { isBannerVisible } from './lib/engine/tax-rules';
   import { app } from './lib/state/app.svelte';
   import { market } from './lib/state/market.svelte';
   import { href, router, type Route } from './lib/state/router.svelte';
@@ -82,6 +83,16 @@
 </header>
 
 <main class="inner">
+  {#if isBannerVisible(app.today)}
+    <section class="banner" aria-labelledby="aviso-2027">
+      <p id="aviso-2027">
+        <strong>Lei nº 15.588/2026:</strong> a partir de 1º de janeiro de 2027, LCI, LCA, LIG, CRI e CRA pagam 5% de IR.
+        Títulos emitidos e integralizados até 31 de dezembro de 2026 seguem isentos, e debêntures incentivadas continuam
+        isentas. <a href={href('como-calculamos', 'ir')}>Veja o IR em Como calculamos</a>.
+      </p>
+    </section>
+  {/if}
+
   {#if app.pendingLink}
     <div class="prompt card" role="alertdialog" aria-labelledby="prompt-text">
       <p id="prompt-text">Você abriu um link com outra comparação. Substituir sua comparação salva por esta?</p>
@@ -186,6 +197,19 @@
     gap: 20px;
     padding-top: 20px;
     padding-bottom: 40px;
+  }
+
+  .banner {
+    padding: 10px 14px;
+    border: 1px solid var(--warning);
+    border-radius: var(--radius);
+    background: var(--warning-soft);
+  }
+
+  .banner p {
+    margin: 0;
+    font-size: 14px;
+    color: var(--text);
   }
 
   .prompt {

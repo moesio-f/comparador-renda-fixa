@@ -17,13 +17,14 @@ export interface AssetRow {
 
 type AppLike = typeof App;
 
-function inputOf(asset: Asset) {
+function inputOf(asset: Asset, startDate: string) {
   return {
     type: asset.type,
     indexer: asset.indexer,
     rate: asset.rate! / 100,
     amount: asset.amount!,
     incentivized: asset.incentivized,
+    startDate,
   };
 }
 
@@ -32,7 +33,7 @@ export function assetRow(app: AppLike, asset: Asset, index: number): AssetRow {
   const errors = validateAsset({ rate: asset.rate, amount: asset.amount, calendarDays: days });
   if (hasErrors(errors)) return { asset, index, days, errors, term: null, outcome: null };
   const term = app.termTo(asset.maturity);
-  return { asset, index, days, errors, term, outcome: computeAsset(inputOf(asset), term, app.indicators) };
+  return { asset, index, days, errors, term, outcome: computeAsset(inputOf(asset, app.today), term, app.indicators) };
 }
 
 export interface SimAssetRow extends AssetRow {
@@ -50,7 +51,7 @@ export function simAssetRow(app: AppLike, asset: SimAsset, index: number): SimAs
   });
   if (hasErrors(errors)) return { asset, index, days, errors, term: null, outcome: null };
   const term = app.termTo(asset.maturity);
-  return { asset, index, days, errors, term, outcome: computeAsset(inputOf(asset), term, app.indicators) };
+  return { asset, index, days, errors, term, outcome: computeAsset(inputOf(asset, app.today), term, app.indicators) };
 }
 
 export interface SeriesPoint {
@@ -70,7 +71,7 @@ export function netSeries(app: AppLike, row: AssetRow): SeriesPoint[] {
   }
   dates.push(asset.maturity);
   for (const date of dates) {
-    const r = computeAsset(inputOf(asset), app.termTo(date), app.indicators);
+    const r = computeAsset(inputOf(asset, app.today), app.termTo(date), app.indicators);
     if (r.ok) points.push({ date, net: r.value.net });
   }
   return points;

@@ -22,23 +22,25 @@ export interface PortfolioMetrics {
   netAnnualRate: number;
 }
 
-function primaryInput(asset: SimAsset): AssetInput {
+function primaryInput(asset: SimAsset, startDate: string): AssetInput {
   return {
     type: asset.type,
     indexer: asset.indexer,
     rate: asset.rate! / 100,
     amount: asset.amount!,
     incentivized: asset.incentivized,
+    startDate,
   };
 }
 
-function reinvestInput(asset: SimAsset, amount: number): AssetInput {
+function reinvestInput(asset: SimAsset, amount: number, startDate: string): AssetInput {
   return {
     type: asset.type,
     indexer: asset.reinvestIndexer,
     rate: asset.reinvestRate! / 100,
     amount,
     incentivized: asset.incentivized,
+    startDate,
   };
 }
 
@@ -55,14 +57,14 @@ function phases(
 
   // At or before maturity the asset never reinvests.
   if (targetDate <= asset.maturity) {
-    const first = computeAsset(primaryInput(asset), termFn(from, targetDate), ind);
+    const first = computeAsset(primaryInput(asset, from), termFn(from, targetDate), ind);
     return first.ok ? { ok: true, value: { first: first.value, second: null } } : first;
   }
 
-  const first = computeAsset(primaryInput(asset), termFn(from, asset.maturity), ind);
+  const first = computeAsset(primaryInput(asset, from), termFn(from, asset.maturity), ind);
   if (!first.ok) return first;
   if (asset.reinvestRate === null) return { ok: false, error: 'Informe a taxa de reinvestimento' };
-  const second = computeAsset(reinvestInput(asset, first.value.net), termFn(asset.maturity, targetDate), ind);
+  const second = computeAsset(reinvestInput(asset, first.value.net, asset.maturity), termFn(asset.maturity, targetDate), ind);
   return second.ok ? { ok: true, value: { first: first.value, second: second.value } } : second;
 }
 

@@ -1,7 +1,9 @@
 import { compressToEncodedURIComponent } from 'lz-string';
-import { describe, expect, it } from 'vitest';
-import { defaultState, type AppState, type SimAsset } from './types';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { defaultState, normalizeState, type AppState, type SimAsset } from './types';
 import { decodeState, encodeState } from './url';
+
+afterEach(() => vi.useRealTimers());
 
 const state: AppState = {
   ...defaultState(),
@@ -55,5 +57,51 @@ describe('shareable URL state', () => {
 
   it('rejects unknown versions', () => {
     expect(decodeState(compressToEncodedURIComponent(JSON.stringify({ ...state, v: 99 })))).toBeNull();
+  });
+
+  it('round-trips the equivalence counterpart choice', () => {
+    const chosen: AppState = {
+      ...state,
+      equivalence: { ...state.equivalence, counterpart: 'fixed5' },
+    };
+    expect(decodeState(encodeState(chosen))).toEqual(chosen);
+  });
+
+  it('defaults missing counterpart by the current date when decoding an old link', () => {
+    const { counterpart: _missing, ...oldEquivalence } = state.equivalence;
+    const encoded = compressToEncodedURIComponent(
+      JSON.stringify({ v: 1, ...state, equivalence: oldEquivalence }),
+    );
+
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 18, 12));
+    expect(decodeState(encoded)?.equivalence.counterpart).toBe('exempt');
+
+    vi.setSystemTime(new Date(2027, 0, 1, 12));
+    expect(decodeState(encoded)?.equivalence.counterpart).toBe('fixed5');
+  });
+
+  it('defaults missing counterpart in saved state by date without overwriting explicit choices', () => {
+    const { counterpart: _missing, ...oldEquivalence } = state.equivalence;
+    const oldState = { ...state, equivalence: oldEquivalence } as AppState;
+
+    expect(normalizeState(oldState, '2026-12-18').equivalence.counterpart).toBe('exempt');
+    expect(normalizeState(oldState, '2027-01-01').equivalence.counterpart).toBe('fixed5');
+
+    const explicit: AppState = {
+      ...state,
+      equivalence: { ...state.equivalence, counterpart: 'exempt' },
+    };
+    expect(normalizeState(explicit, '2027-01-01').equivalence.counterpart).toBe('exempt');
+    const explicitFixed: AppState = {
+      ...state,
+      equivalence: { ...state.equivalence, counterpart: 'fixed5' },
+    };
+    expect(normalizeState(explicitFixed, '2026-12-18').equivalence.counterpart).toBe('fixed5');
+  });
+
+  it('defaults the empty state counterpart by date', () => {
+    expect(defaultState('2026-12-18').equivalence.counterpart).toBe('exempt');
+    expect(defaultState('2027-01-01').equivalence.counterpart).toBe('fixed5');
   });
 });

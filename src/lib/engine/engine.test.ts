@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { grossFactor, ipcaFactor } from './accrual';
+import { grossFactor, ipcaFactor, rateForFactor } from './accrual';
 import { averageIpca, breakevenInflation } from './breakeven';
 import { equivalentRate } from './equivalence';
 import { computeAsset, type AssetInput } from './result';
-import { iofRate, irBracketLabel, irRate, taxRegime } from './tax-rules';
+import {
+  defaultEquivalenceCounterpart,
+  iofRate,
+  irBracketLabel,
+  irRate,
+  isBannerVisible,
+  taxRegime,
+} from './tax-rules';
 import type { Indicators, Term } from './types';
 import { validateAsset } from './validation';
 
@@ -16,28 +23,89 @@ function term(calendarDays: number, byYear?: Record<number, number>): Term {
 }
 
 function compute(input: Partial<AssetInput>, t: Term, indicators = ind) {
-  const outcome = computeAsset({ type: 'CDB', indexer: 'CDI_PCT', rate: 1, amount: 10_000, ...input }, t, indicators);
+  const outcome = computeAsset(
+    { type: 'CDB', indexer: 'CDI_PCT', rate: 1, amount: 10_000, startDate: '2026-12-31', ...input },
+    t,
+    indicators,
+  );
   if (!outcome.ok) throw new Error(outcome.error);
   return outcome.value;
 }
 
 describe('tax regime', () => {
-  it.each(['LCI', 'LCA', 'LIG', 'CRI', 'CRA', 'RV'] as const)('%s is exempt', (type) => {
-    expect(taxRegime(type)).toBe('exempt');
+  it.each(['LCI', 'LCA', 'LIG', 'CRI', 'CRA', 'RV'] as const)('%s is exempt on 2026-12-31', (type) => {
+    expect(taxRegime(type, false, '2026-12-31')).toBe('exempt');
+  });
+
+  it.each(['LCI', 'LCA', 'LIG', 'CRI', 'CRA'] as const)('%s uses fixed 5%% from 2027-01-01', (type) => {
+    expect(taxRegime(type, false, '2027-01-01')).toBe('fixed5');
   });
 
   it.each(['CDB', 'LF', 'TESOURO', 'DEB'] as const)('%s is taxed', (type) => {
-    expect(taxRegime(type)).toBe('taxed');
+    expect(taxRegime(type, false, '2027-06-01')).toBe('taxed');
   });
 
-  it('incentivized DEB is exempt', () => {
-    expect(taxRegime('DEB', true)).toBe('exempt');
+  it('incentivized DEB is exempt before and after 2027', () => {
+    expect(taxRegime('DEB', true, '2026-12-31')).toBe('exempt');
+    expect(taxRegime('DEB', true, '2027-06-01')).toBe('exempt');
   });
 
-  it('LCA pays no IR or IOF', () => {
+  it('RV is exempt after 2027', () => {
+    expect(taxRegime('RV', false, '2027-06-01')).toBe('exempt');
+  });
+
+  it('LCA pays no IR or IOF before 2027', () => {
     const r = compute({ type: 'LCA' }, term(10));
     expect(r.ir).toBe(0);
     expect(r.iof).toBe(0);
+  });
+
+  it('cutoff date separates exempt and fixed 5%', () => {
+    const old = compute({ type: 'LCA', startDate: '2026-12-31' }, term(730));
+    const next = compute({ type: 'LCA', startDate: '2027-01-01' }, term(730));
+    expect(old.regime).toBe('exempt');
+    expect(old.ir).toBe(0);
+    expect(next.regime).toBe('fixed5');
+    expect(next.irRate).toBe(0.05);
+    expect(next.ir).toBeCloseTo(next.grossGain * 0.05, 10);
+  });
+
+  it('short holding under fixed 5% pays 5% and no IOF', () => {
+    const r = compute({ type: 'LCA', startDate: '2027-01-01' }, term(10));
+    expect(r.irRate).toBe(0.05);
+    expect(r.iof).toBe(0);
+    expect(r.iofRate).toBe(0);
+    expect(r.ir).toBeCloseTo(r.grossGain * 0.05, 10);
+  });
+
+  it('long holding under fixed 5% stays at 5%, not the regressive bracket', () => {
+    const r = compute({ type: 'LCI', startDate: '2027-01-01' }, term(730));
+    expect(r.irRate).toBe(0.05);
+    expect(r.ir).toBeCloseTo(r.grossGain * 0.05, 10);
+    expect(r.ir).not.toBeCloseTo(r.grossGain * 0.15, 4);
+  });
+
+  it.each([
+    ['zero', 0],
+    ['negative', -0.01],
+  ])('%s gain under fixed 5% pays no IR', (_name, rate) => {
+    const r = compute({ type: 'CRI', indexer: 'PRE', rate, startDate: '2027-01-01' }, term(10));
+    expect(r.grossGain).toBeLessThanOrEqual(0);
+    expect(r.ir).toBe(0);
+    expect(r.iof).toBe(0);
+  });
+
+  it('incentivized DEB after 2027 pays no IR', () => {
+    const r = compute({ type: 'DEB', incentivized: true, startDate: '2027-01-01' }, term(400));
+    expect(r.regime).toBe('exempt');
+    expect(r.ir).toBe(0);
+  });
+
+  it('common DEB after 2027 stays on the regressive table', () => {
+    const r = compute({ type: 'DEB', startDate: '2027-01-01' }, term(10));
+    expect(r.regime).toBe('taxed');
+    expect(r.iof).toBeCloseTo(r.grossGain * 0.66, 10);
+    expect(r.irRate).toBe(0.225);
   });
 });
 
@@ -73,7 +141,7 @@ describe('gross accrual', () => {
 
   it('missing CDI produces an error outcome', () => {
     const outcome = computeAsset(
-      { type: 'CDB', indexer: 'CDI_PCT', rate: 1, amount: 1000 },
+      { type: 'CDB', indexer: 'CDI_PCT', rate: 1, amount: 1000, startDate: '2026-12-31' },
       term(365),
       { ...ind, cdi: null },
     );
@@ -148,24 +216,82 @@ describe('asset result', () => {
 
 describe('equivalence', () => {
   it('CDB 100% of CDI to exempt over two years', () => {
-    const e = equivalentRate('taxed-to-exempt', 'CDI_PCT', 1, term(730), ind);
+    const e = equivalentRate('taxed-to-exempt', 'exempt', 'CDI_PCT', 1, term(730), ind);
     if (!e.ok) throw new Error(e.error);
     expect(e.value.exact).toBeCloseTo(0.8653, 4);
     expect(e.value.shortcut).toBeCloseTo(0.85, 10);
+    expect(e.value.counterpartIrRate).toBe(0);
   });
 
-  it('round trip returns 100% of CDI', () => {
-    const there = equivalentRate('taxed-to-exempt', 'CDI_PCT', 1, term(730), ind);
+  it('CDB 100% of CDI to fixed 5% over two years', () => {
+    const e = equivalentRate('taxed-to-exempt', 'fixed5', 'CDI_PCT', 1, term(730), ind);
+    if (!e.ok) throw new Error(e.error);
+    expect(e.value.exact).toBeCloseTo(0.906, 4);
+    expect(e.value.shortcut).toBeCloseTo(0.8947, 4);
+    expect(e.value.counterpartIrRate).toBe(0.05);
+  });
+
+  it('round trip returns 100% of CDI for exempt', () => {
+    const there = equivalentRate('taxed-to-exempt', 'exempt', 'CDI_PCT', 1, term(730), ind);
     if (!there.ok) throw new Error(there.error);
-    const back = equivalentRate('exempt-to-taxed', 'CDI_PCT', there.value.exact, term(730), ind);
+    const back = equivalentRate('exempt-to-taxed', 'exempt', 'CDI_PCT', there.value.exact, term(730), ind);
+    if (!back.ok) throw new Error(back.error);
+    expect(back.value.exact).toBeCloseTo(1, 10);
+  });
+
+  it('round trip returns 100% of CDI for fixed 5%', () => {
+    const there = equivalentRate('taxed-to-exempt', 'fixed5', 'CDI_PCT', 1, term(730), ind);
+    if (!there.ok) throw new Error(there.error);
+    const back = equivalentRate('exempt-to-taxed', 'fixed5', 'CDI_PCT', there.value.exact, term(730), ind);
     if (!back.ok) throw new Error(back.error);
     expect(back.value.exact).toBeCloseTo(1, 10);
   });
 
   it('fixed rate over one year matches the shortcut', () => {
-    const e = equivalentRate('taxed-to-exempt', 'PRE', 0.12, term(365), ind);
+    const e = equivalentRate('taxed-to-exempt', 'exempt', 'PRE', 0.12, term(365), ind);
     if (!e.ok) throw new Error(e.error);
     expect(e.value.exact).toBeCloseTo(0.12 * 0.825, 10);
+  });
+
+  it('IOF applies only on the regressive side', () => {
+    const t = term(10);
+    const gross = grossFactor('CDI_PCT', 1, t, ind);
+    const keptTaxed = (1 - iofRate(10)) * (1 - irRate(10));
+
+    const there = equivalentRate('taxed-to-exempt', 'fixed5', 'CDI_PCT', 1, t, ind);
+    if (!there.ok) throw new Error(there.error);
+    expect(there.value.iofRate).toBeCloseTo(0.66, 10);
+    expect(there.value.shortcut).toBeCloseTo(keptTaxed / 0.95, 10);
+    expect(there.value.exact).toBeCloseTo(
+      rateForFactor('CDI_PCT', 1 + (gross - 1) * (keptTaxed / 0.95), t, ind),
+      10,
+    );
+
+    const back = equivalentRate('exempt-to-taxed', 'fixed5', 'CDI_PCT', 1, t, ind);
+    if (!back.ok) throw new Error(back.error);
+    expect(back.value.shortcut).toBeCloseTo(0.95 / keptTaxed, 10);
+    expect(back.value.exact).toBeCloseTo(
+      rateForFactor('CDI_PCT', 1 + (gross - 1) * (0.95 / keptTaxed), t, ind),
+      10,
+    );
+  });
+});
+
+describe('transition dates', () => {
+  it('banner is hidden before publication and from 2027', () => {
+    expect(isBannerVisible('2026-12-15')).toBe(false);
+    expect(isBannerVisible('2027-01-01')).toBe(false);
+  });
+
+  it('banner is visible from 2026-12-16 through 2026-12-31', () => {
+    expect(isBannerVisible('2026-12-16')).toBe(true);
+    expect(isBannerVisible('2026-12-18')).toBe(true);
+    expect(isBannerVisible('2026-12-31')).toBe(true);
+  });
+
+  it('default counterpart switches on 2027-01-01', () => {
+    expect(defaultEquivalenceCounterpart('2026-12-31')).toBe('exempt');
+    expect(defaultEquivalenceCounterpart('2027-01-01')).toBe('fixed5');
   });
 });
 

@@ -3,15 +3,12 @@ import { readCache, writeCache } from '../data/cache';
 import type { Indicators, Term } from '../engine/types';
 import { market } from './market.svelte';
 import { router } from './router.svelte';
-import { defaultState, type AppState, type Asset } from './types';
+import { defaultState, normalizeState, type AppState, type Asset } from './types';
 import { decodeState, encodeState } from './url';
 
 const STATE_KEY = 'state';
 
-/** Fills the simulator slice of state saved before it existed. */
-function normalized(state: AppState): AppState {
-  return state.simulator ? state : { ...state, simulator: defaultState().simulator };
-}
+const normalized = (state: AppState) => normalizeState(state, today());
 
 class App {
   state = $state<AppState>(defaultState());

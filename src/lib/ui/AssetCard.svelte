@@ -21,7 +21,8 @@
   const asset = $derived(row.asset);
   const sim = $derived(simulator ? (row.asset as SimAsset) : undefined);
   const id = $derived(`ativo-${asset.id}`);
-  const exempt = $derived(taxRegime(asset.type, asset.incentivized) === 'exempt');
+  const regime = $derived(taxRegime(asset.type, asset.incentivized, app.today));
+  const badgeLabel = $derived(regime === 'exempt' ? 'Isento' : regime === 'fixed5' ? 'IR 5%' : 'Tributado');
 
   // The reinvestment fields follow the primary ones until the user edits them.
   let reinvestOverridden = $state(false);
@@ -59,7 +60,7 @@
         · {row.days > 0 ? `${durationLabel(row.days)}, vence em ${formatDate(asset.maturity)}` : 'prazo inválido'}
       </span>
     </span>
-    <span class="badge" class:exempt>{exempt ? 'Isento' : 'Tributado'}</span>
+    <span class="badge" class:exempt={regime === 'exempt'} class:fixed5={regime === 'fixed5'}>{badgeLabel}</span>
   </button>
 
   {#if expanded}
@@ -238,6 +239,11 @@
   .badge.exempt {
     color: var(--accent);
     background: var(--accent-soft);
+  }
+
+  .badge.fixed5 {
+    color: var(--warning);
+    background: var(--warning-soft);
   }
 
   .form {

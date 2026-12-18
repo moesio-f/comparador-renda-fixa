@@ -1,6 +1,26 @@
-import type { AssetType, Indexer, TaxRegime } from './types';
+import type { AssetType, EquivalenceCounterpart, Indexer, TaxRegime } from './types';
 
 // Every tax rule lives in this file. When the law changes, change it here.
+
+export const FIXED_IR_START_DATE = '2027-01-01';
+export const GRANDFATHER_CUTOFF_DATE = '2026-12-31';
+export const BANNER_START_DATE = '2026-12-16';
+export const BANNER_END_DATE = '2026-12-31';
+export const FIXED_IR_RATE = 0.05;
+
+const FIXED5_TYPES: ReadonlySet<AssetType> = new Set(['LCI', 'LCA', 'LIG', 'CRI', 'CRA']);
+
+export function isFixedIrDate(date: string): boolean {
+  return date >= FIXED_IR_START_DATE;
+}
+
+export function isBannerVisible(date: string): boolean {
+  return date >= BANNER_START_DATE && date <= BANNER_END_DATE;
+}
+
+export function defaultEquivalenceCounterpart(date: string): EquivalenceCounterpart {
+  return isFixedIrDate(date) ? 'fixed5' : 'exempt';
+}
 
 /** Regressive IR table by calendar days held. */
 export const IR_BRACKETS = [
@@ -23,7 +43,7 @@ export const TESOURO_CUSTODY_RATE = 0.002;
 export const TESOURO_SELIC_CUSTODY_EXEMPTION = 10_000;
 
 /** Types exempt from IR for individuals. DEB joins them only when incentivized. */
-const EXEMPT_TYPES: ReadonlySet<AssetType> = new Set(['LCI', 'LCA', 'LIG', 'CRI', 'CRA', 'RV']);
+const EXEMPT_TYPES: ReadonlySet<AssetType> = new Set(['RV']);
 
 export function irRate(calendarDays: number): number {
   return IR_BRACKETS.find((b) => calendarDays <= b.upTo)!.rate;
@@ -34,9 +54,10 @@ export function iofRate(calendarDays: number): number {
   return IOF_TABLE[Math.max(1, Math.floor(calendarDays)) - 1]!;
 }
 
-export function taxRegime(type: AssetType, incentivized = false): TaxRegime {
+export function taxRegime(type: AssetType, incentivized: boolean, startDate: string): TaxRegime {
   if (EXEMPT_TYPES.has(type)) return 'exempt';
   if (type === 'DEB' && incentivized) return 'exempt';
+  if (FIXED5_TYPES.has(type)) return startDate <= GRANDFATHER_CUTOFF_DATE ? 'exempt' : 'fixed5';
   return 'taxed';
 }
 

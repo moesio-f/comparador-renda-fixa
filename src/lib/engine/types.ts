@@ -2,7 +2,9 @@ export type AssetType = 'CDB' | 'LCI' | 'LCA' | 'LIG' | 'LF' | 'CRI' | 'CRA' | '
 
 export type Indexer = 'PRE' | 'CDI_PCT' | 'CDI_PLUS' | 'IPCA_PLUS' | 'SELIC_PLUS';
 
-export type TaxRegime = 'taxed' | 'exempt';
+export type TaxRegime = 'taxed' | 'exempt' | 'fixed5';
+
+export type EquivalenceCounterpart = Exclude<TaxRegime, 'taxed'>;
 
 /** Rates as annual fractions (0.1365 = 13.65% p.a.). */
 export interface Indicators {

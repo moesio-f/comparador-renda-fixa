@@ -1,5 +1,7 @@
+import { today } from '../data/business-days';
 import type { Direction, EquivalenceIndexer } from '../engine/equivalence';
-import type { AssetType, Indexer } from '../engine/types';
+import { defaultEquivalenceCounterpart } from '../engine/tax-rules';
+import type { AssetType, EquivalenceCounterpart, Indexer } from '../engine/types';
 
 export interface Asset {
   id: string;
@@ -28,6 +30,7 @@ export interface SimulatorInputs {
 
 export interface EquivalenceInputs {
   direction: Direction;
+  counterpart: EquivalenceCounterpart;
   indexer: EquivalenceIndexer;
   rate: number | null;
   days: number | null;
@@ -54,12 +57,33 @@ export interface AppState {
   overrides: Overrides;
 }
 
-export function defaultState(): AppState {
+export function defaultState(date = today()): AppState {
   return {
     assets: [],
     simulator: { horizon: 5, assets: [] },
-    equivalence: { direction: 'taxed-to-exempt', indexer: 'CDI_PCT', rate: 100, days: 730 },
+    equivalence: {
+      direction: 'taxed-to-exempt',
+      counterpart: defaultEquivalenceCounterpart(date),
+      indexer: 'CDI_PCT',
+      rate: 100,
+      days: 730,
+    },
     breakeven: { fixedRate: 13, ipcaSpread: 7, days: 1095 },
     overrides: {},
+  };
+}
+
+export function normalizeState(state: AppState, date = today()): AppState {
+  const equivalence = state.equivalence;
+  const counterpart = equivalence.counterpart;
+  return {
+    ...state,
+    simulator: state.simulator ?? defaultState(date).simulator,
+    equivalence: {
+      ...equivalence,
+      counterpart:
+        counterpart === 'exempt' || counterpart === 'fixed5' ? counterpart : defaultEquivalenceCounterpart(date),
+    },
+    overrides: state.overrides ?? {},
   };
 }

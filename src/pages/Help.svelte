@@ -4,7 +4,14 @@
   import { dailyRate, grossFactor } from '../lib/engine/accrual';
   import { equivalentRate } from '../lib/engine/equivalence';
   import { computeAsset } from '../lib/engine/result';
-  import { IOF_TABLE, IR_BRACKETS, TESOURO_CUSTODY_RATE, TESOURO_SELIC_CUSTODY_EXEMPTION } from '../lib/engine/tax-rules';
+  import {
+    FIXED_IR_START_DATE,
+    IOF_TABLE,
+    IR_BRACKETS,
+    TESOURO_CUSTODY_RATE,
+    TESOURO_SELIC_CUSTODY_EXEMPTION,
+    isFixedIrDate,
+  } from '../lib/engine/tax-rules';
   import { formatCurrency, formatDate, formatNumber, formatPercent } from '../lib/format';
   import { FOCUS_URL, SGS, sgsUrl } from '../lib/data/bcb';
   import { app } from '../lib/state/app.svelte';
@@ -18,15 +25,24 @@
   });
 
   const cdi = $derived(app.indicators.cdi);
+  const afterCutoff = $derived(isFixedIrDate(app.today));
   const example = $derived.by(() => {
     if (cdi === null) return null;
     const term = app.termOfDays(730);
-    const eq = equivalentRate('taxed-to-exempt', 'CDI_PCT', 1, term, app.indicators);
+    const eqExempt = equivalentRate('taxed-to-exempt', 'exempt', 'CDI_PCT', 1, term, app.indicators);
+    const eqFixed = equivalentRate('taxed-to-exempt', 'fixed5', 'CDI_PCT', 1, term, app.indicators);
+    const fixed5 = computeAsset(
+      { type: 'LCA', indexer: 'CDI_PCT', rate: 1, amount: 10_000, startDate: FIXED_IR_START_DATE },
+      term,
+      app.indicators,
+    );
     return {
       daily: dailyRate(cdi),
       factor110: grossFactor('CDI_PCT', 1.1, term, app.indicators),
       businessDays: term.businessDays,
-      equivalent: eq.ok ? eq.value : null,
+      eqExempt: eqExempt.ok ? eqExempt.value : null,
+      eqFixed: eqFixed.ok ? eqFixed.value : null,
+      fixed5: fixed5.ok ? fixed5.value : null,
     };
   });
 
@@ -35,13 +51,13 @@
     const maturity = addDays(app.today, 730);
     const horizon = addDays(app.today, 1460);
     const first = computeAsset(
-      { type: 'CDB', indexer: 'CDI_PCT', rate: 1, amount: 10_000 },
+      { type: 'CDB', indexer: 'CDI_PCT', rate: 1, amount: 10_000, startDate: app.today },
       app.termTo(maturity),
       app.indicators,
     );
     if (!first.ok) return null;
     const second = computeAsset(
-      { type: 'CDB', indexer: 'CDI_PCT', rate: 1, amount: first.value.net },
+      { type: 'CDB', indexer: 'CDI_PCT', rate: 1, amount: first.value.net, startDate: maturity },
       app.termBetween(maturity, horizon),
       app.indicators,
     );
@@ -136,7 +152,11 @@
   <section id="ir" class="card">
     <h3>Imposto de Renda</h3>
     <p>
-      Incide uma vez, no resgate, sobre o rendimento. A alíquota depende dos dias corridos desde a aplicação.
+      Incide uma vez, no resgate, sobre o rendimento positivo. Há dois regimes além da isenção.
+    </p>
+    <p>
+      <strong>Tabela regressiva.</strong> CDB, LF, debêntures comuns e Tesouro Direto pagam pela alíquota dos dias
+      corridos desde a aplicação, com IOF nos resgates até 29 dias.
     </p>
     <table>
       <thead><tr><th scope="col">Prazo</th><th scope="col">Alíquota</th></tr></thead>
@@ -152,9 +172,30 @@
       </tbody>
     </table>
     <p>
-      São isentos para pessoa física: LCI, LCA, LIG, CRI, CRA, Renda Variável e debêntures incentivadas. CDB, LF,
-      debêntures comuns e Tesouro Direto pagam IR.
+      <strong>IR fixo de 5%.</strong> LCI, LCA, LIG, CRI e CRA iniciados a partir de 01/01/2027 pagam 5% sobre o
+      rendimento positivo, retido na fonte em caráter definitivo, sem tabela regressiva, sem IOF e sem custódia.
+      Um rendimento zero ou negativo não paga IR.
     </p>
+    {#if afterCutoff}
+      <p>
+        LCI, LCA, LIG, CRI e CRA pagam 5% de IR. Títulos emitidos e integralizados até 31/12/2026 permanecem isentos,
+        assim como as debêntures incentivadas e a Renda Variável.
+      </p>
+    {:else}
+      <p>
+        Até 31/12/2026, LCI, LCA, LIG, CRI e CRA são isentos. A partir de 01/01/2027, passam a pagar 5% de IR. Títulos
+        emitidos e integralizados até 31/12/2026 permanecem isentos, assim como as debêntures incentivadas e a Renda
+        Variável.
+      </p>
+    {/if}
+    {#if example?.fixed5}
+      <p class="example">
+        Com CDI de {formatPercent(cdi!)} a.a., um LCA a 100% do CDI por 730 dias rende
+        {formatPercent(example.fixed5.grossGain / example.fixed5.invested)} bruto e paga
+        {formatPercent(example.fixed5.irRate, 0)} de IR sobre o ganho, resultando em
+        {formatPercent(example.fixed5.netGain / example.fixed5.invested)} líquidos no exemplo com início em 01/01/2027.
+      </p>
+    {/if}
   </section>
 
   <section id="iof" class="card">
@@ -179,18 +220,25 @@
   <section id="equivalencia" class="card">
     <h3>Taxa equivalente</h3>
     <p>
-      <strong>Exata.</strong> Calcula o rendimento do tributado no prazo, desconta o IR uma vez sobre o ganho acumulado
-      e encontra a taxa do isento que chega ao mesmo valor. No sentido contrário, divide o ganho por
-      <code>(1 − IR)</code>.
+      Cada lado tem um fator retido: <code>1</code> no isento, <code>0,95</code> no IR 5% (1 menos 5%, sem IOF) e
+      <code>(1 − IOF) × (1 − IR)</code> na tabela regressiva. O IOF só existe no lado tributado pela tabela regressiva,
+      nos resgates até 29 dias.
     </p>
     <p>
-      <strong>Atalho.</strong> <code>taxa × (1 − IR)</code>, a conta que a maioria dos simuladores usa. Ela trata o
-      imposto como se saísse a cada ano, e por isso erra mais quanto maior o prazo.
+      <strong>Exata.</strong> Calcula o rendimento de origem no prazo e encontra a taxa do outro lado que chega ao mesmo
+      valor líquido: <code>fator_alvo = 1 + (fator_origem − 1) × fator_retido_origem / fator_retido_alvo</code>. Vale
+      para o lado isento e para o lado com IR fixo de 5%.
     </p>
-    {#if example?.equivalent}
+    <p>
+      <strong>Atalho.</strong> <code>taxa × fator_retido_origem / fator_retido_alvo</code>, a conta que a maioria dos
+      simuladores usa. Ela trata o imposto como se saísse a cada ano, e por isso erra mais quanto maior o prazo.
+    </p>
+    {#if example?.eqExempt && example?.eqFixed}
       <p class="example">
-        Com CDI de {formatPercent(cdi!)} a.a., um CDB a 100% do CDI por 730 dias equivale a uma LCI a
-        {formatPercent(example.equivalent.exact)} do CDI. O atalho diz {formatPercent(example.equivalent.shortcut)}.
+        Com CDI de {formatPercent(cdi!)} a.a., um CDB a 100% do CDI por 730 dias equivale a uma LCI isenta a
+        {formatPercent(example.eqExempt.exact)} do CDI (atalho de {formatPercent(example.eqExempt.shortcut)}) ou a uma
+        LCA sob IR 5% a {formatPercent(example.eqFixed.exact)} do CDI (atalho de
+        {formatPercent(example.eqFixed.shortcut)}).
       </p>
     {/if}
   </section>
@@ -208,7 +256,8 @@
     <h3>Gráfico do comparador</h3>
     <p>
       Cada ponto mostra quanto você receberia se resgatasse naquela data, com IR, IOF e custódia daquela data. Por isso
-      as linhas dos tributados sobem em degraus quando mudam de faixa de IR. LCI, LCA e outros títulos com carência
+      as linhas dos ativos na tabela regressiva sobem em degraus quando mudam de faixa de IR. Títulos isentos e títulos
+      sob IR fixo de 5% não têm degraus, porque a alíquota não muda com o prazo. LCI, LCA e outros títulos com carência
       não permitem resgate antes do vencimento, e nesses casos a curva é só uma referência.
     </p>
   </section>
@@ -218,8 +267,13 @@
     <p>
       Cada ativo rende pela taxa principal até o vencimento e, do vencimento até o horizonte, pela taxa de
       reinvestimento. O valor reinvestido é o líquido do primeiro trecho, já com IR, IOF e custódia descontados. Sobre
-      o segundo trecho incide IR novo, pela faixa de prazo do reinvestimento. O valor da carteira em cada mês é a soma
-      dos valores líquidos de todos os ativos.
+      o segundo trecho incide IR novo. O valor da carteira em cada mês é a soma dos valores líquidos de todos os ativos.
+    </p>
+    <p>
+      Cada trecho usa as regras de IR da sua própria data de início: o trecho principal começa hoje e o reinvestimento
+      começa no vencimento do ativo. Assim, uma LCA iniciada em 2026 é isenta no primeiro trecho, mas um reinvestimento
+      iniciado em 2027 ou depois paga 5% de IR sobre o ganho. Debêntures incentivadas e Renda Variável seguem isentas
+      nos dois trechos.
     </p>
     {#if simExample}
       <p class="example">

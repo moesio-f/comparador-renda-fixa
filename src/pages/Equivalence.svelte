@@ -1,6 +1,6 @@
 <script lang="ts">
   import { equivalentRate, type EquivalenceIndexer } from '../lib/engine/equivalence';
-  import { irBracketLabel } from '../lib/engine/tax-rules';
+  import { irBracketLabel, isFixedIrDate } from '../lib/engine/tax-rules';
   import { formatPercent, formatPoints } from '../lib/format';
   import { EQUIVALENCE_INDEXERS, durationLabel, rateUnit } from '../lib/labels';
   import { app } from '../lib/state/app.svelte';
@@ -10,6 +10,10 @@
 
   const input = $derived(app.state.equivalence);
   const toExempt = $derived(input.direction === 'taxed-to-exempt');
+  const isExempt = $derived(input.counterpart === 'exempt');
+  const counterpartName = $derived(isExempt ? 'isento' : 'IR 5%');
+  const counterpartLabel = $derived(isExempt ? 'Isento' : 'IR 5%');
+  const afterCutoff = $derived(isFixedIrDate(app.today));
 
   const STANDARD_TERMS = [180, 360, 720, 1080];
 
@@ -17,6 +21,10 @@
     if (indexer === 'CDI_PCT') return `${formatPercent(rate)} do CDI`;
     if (indexer === 'IPCA_PLUS') return `IPCA + ${formatPercent(rate)}`;
     return `${formatPercent(rate)} a.a.`;
+  }
+
+  function showIr(rate: number): string {
+    return rate === 0 ? '0%' : formatPercent(rate, 1);
   }
 
   const rateError = $derived(
@@ -27,7 +35,18 @@
 
   function compute(days: number) {
     const term = app.termOfDays(days);
-    return { days, term, outcome: equivalentRate(input.direction, input.indexer, input.rate! / 100, term, app.indicators) };
+    return {
+      days,
+      term,
+      outcome: equivalentRate(
+        input.direction,
+        input.counterpart,
+        input.indexer,
+        input.rate! / 100,
+        term,
+        app.indicators,
+      ),
+    };
   }
 
   const main = $derived(valid ? compute(input.days!) : null);
@@ -40,8 +59,9 @@
   <header class="intro">
     <h2>Taxa equivalente</h2>
     <p>
-      Quanto uma LCI, LCA, CRI ou CRA precisa pagar para empatar com um CDB, uma LF ou o Tesouro, e o contrário.
-      O resultado considera o IR da faixa do prazo.
+      Quanto uma LCI, LCA, LIG, CRI ou CRA, ou uma debênture incentivada, precisa pagar para empatar com um CDB, uma
+      LF ou o Tesouro, e o contrário. Escolha o regime do outro lado: isento ou IR 5%. O resultado considera o IR da
+      faixa do prazo e o regime escolhido.
     </p>
   </header>
 
@@ -51,13 +71,38 @@
         <legend class="field-label">Converter de</legend>
         <label class:active={toExempt}>
           <input type="radio" name="direcao" value="taxed-to-exempt" bind:group={input.direction} />
-          Tributado para isento
+          Tributado para {counterpartName}
         </label>
         <label class:active={!toExempt}>
           <input type="radio" name="direcao" value="exempt-to-taxed" bind:group={input.direction} />
-          Isento para tributado
+          {counterpartName === 'isento' ? 'Isento' : 'IR 5%'} para tributado
         </label>
       </fieldset>
+
+      <fieldset class="segmented">
+        <legend class="field-label">Regime do outro lado</legend>
+        <label class:active={isExempt}>
+          <input type="radio" name="contraparte" value="exempt" bind:group={input.counterpart} />
+          Isento
+        </label>
+        <label class:active={!isExempt}>
+          <input type="radio" name="contraparte" value="fixed5" bind:group={input.counterpart} />
+          IR 5%
+        </label>
+      </fieldset>
+      <p class="regime-hint">
+        {#if isExempt}
+          Isento é a debênture incentivada ou um título emitido e integralizado até 31/12/2026: IR 0% e IOF 0%.
+        {:else}
+          IR 5% é para LCI, LCA, LIG, CRI e CRA a partir de 01/01/2027: IR fixo de 5% sobre o ganho positivo, sem IOF.
+        {/if}
+      </p>
+      {#if afterCutoff}
+        <p class="transition-note">
+          Desde 01/01/2027, LCI, LCA, LIG, CRI e CRA pagam 5% de IR. O lado isento vale para debênture incentivada ou
+          título emitido e integralizado até 31/12/2026.
+        </p>
+      {/if}
 
       <label class="field">
         <span>Indexador</span>
@@ -67,7 +112,7 @@
       </label>
 
       <label class="field">
-        <span>Taxa do {toExempt ? 'tributado' : 'isento'}</span>
+        <span>Taxa do {toExempt ? 'tributado' : counterpartName}</span>
         <NumberInput
           value={input.rate}
           onvalue={(v) => (input.rate = v)}
@@ -97,7 +142,7 @@
     <section class="card answer" aria-live="polite" aria-label="Resultado">
       {#if main?.outcome.ok}
         {@const e = main.outcome.value}
-        <p class="section-label">{toExempt ? 'Isento equivalente' : 'Tributado equivalente'}</p>
+        <p class="section-label">{toExempt ? `${counterpartLabel} equivalente` : 'Tributado equivalente'}</p>
         <p class="big num">{show(input.indexer, e.exact)}</p>
         <dl class="facts">
           <div>
@@ -108,9 +153,18 @@
             <dt>Diferença</dt>
             <dd class="num">{formatPoints(Math.abs(e.exact - e.shortcut))}</dd>
           </div>
+          <div>
+            <dt>IR tributado</dt>
+            <dd class="num">{showIr(e.irRate)}</dd>
+          </div>
+          <div>
+            <dt>IR {counterpartName}</dt>
+            <dd class="num">{showIr(e.counterpartIrRate)}</dd>
+          </div>
         </dl>
         <p class="bracket">
           <a href={href('como-calculamos', 'ir')}>{irBracketLabel(main.days)}</a>
+          <span>· {counterpartLabel}: {showIr(e.counterpartIrRate)}</span>
           {#if e.iofRate > 0}
             <span class="warn">e IOF de {formatPercent(e.iofRate, 0)} do rendimento, por ser resgate antes de 30 dias</span>
           {/if}
@@ -132,7 +186,8 @@
           <thead>
             <tr>
               <th scope="col">Prazo</th>
-              <th scope="col">IR</th>
+              <th scope="col">IR tributado</th>
+              <th scope="col">IR {counterpartName}</th>
               <th scope="col">Equivalente exato</th>
               <th scope="col">Atalho</th>
             </tr>
@@ -145,7 +200,8 @@
                     {row.days} dias
                     {#if row.days >= 365}<span class="sub">{durationLabel(row.days)}</span>{/if}
                   </th>
-                  <td>{formatPercent(row.outcome.value.irRate, 1)}</td>
+                  <td>{showIr(row.outcome.value.irRate)}</td>
+                  <td>{showIr(row.outcome.value.counterpartIrRate)}</td>
                   <td class="strong">{show(input.indexer, row.outcome.value.exact)}</td>
                   <td>{show(input.indexer, row.outcome.value.shortcut)}</td>
                 </tr>
@@ -257,8 +313,24 @@
 
   .facts {
     display: flex;
-    gap: 24px;
+    flex-wrap: wrap;
+    gap: 12px 24px;
     margin: 0;
+  }
+
+  .regime-hint,
+  .transition-note {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-3);
+  }
+
+  .transition-note {
+    padding: 8px 10px;
+    border-left: 3px solid var(--accent);
+    border-radius: 0 6px 6px 0;
+    background: var(--accent-soft);
+    color: var(--text-2);
   }
 
   .facts dt {

@@ -1,5 +1,13 @@
 import { MissingIndicator, annualize, grossFactor, rateForFactor } from './accrual';
-import { TESOURO_CUSTODY_RATE, custodyExemption, hasCustodyFee, iofRate, irRate, taxRegime } from './tax-rules';
+import {
+  FIXED_IR_RATE,
+  TESOURO_CUSTODY_RATE,
+  custodyExemption,
+  hasCustodyFee,
+  iofRate,
+  irRate,
+  taxRegime,
+} from './tax-rules';
 import type { AssetType, Indexer, Indicators, TaxRegime, Term } from './types';
 
 export interface AssetInput {
@@ -9,6 +17,7 @@ export interface AssetInput {
   rate: number;
   amount: number;
   incentivized?: boolean;
+  startDate: string;
 }
 
 export interface AssetResult {
@@ -34,6 +43,7 @@ export type Outcome<T> = { ok: true; value: T } | { ok: false; error: string };
 /** IOF and IR on a gross gain. A non-positive gain pays no tax. */
 export function taxes(gain: number, calendarDays: number, regime: TaxRegime) {
   if (regime === 'exempt' || gain <= 0) return { iofRate: 0, iof: 0, irRate: 0, ir: 0 };
+  if (regime === 'fixed5') return { iofRate: 0, iof: 0, irRate: FIXED_IR_RATE, ir: gain * FIXED_IR_RATE };
   const iofR = iofRate(calendarDays);
   const iof = gain * iofR;
   const irR = irRate(calendarDays);
@@ -53,7 +63,7 @@ export function attempt<T>(fn: () => T): Outcome<T> {
 export function computeAsset(input: AssetInput, term: Term, ind: Indicators): Outcome<AssetResult> {
   return attempt(() => {
     const { type, indexer, rate, amount } = input;
-    const regime = taxRegime(type, input.incentivized);
+    const regime = taxRegime(type, input.incentivized ?? false, input.startDate);
     const gross = amount * grossFactor(indexer, rate, term, ind);
     const grossGain = gross - amount;
     const tax = taxes(grossGain, term.calendarDays, regime);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addDays, buildTerm, today } from '../data/business-days';
 import type { SimAsset } from '../state/types';
 import { annualize } from './accrual';
@@ -29,13 +29,15 @@ function asset(overrides: Partial<SimAsset> = {}): SimAsset {
 
 function compute(a: SimAsset, indexer: SimAsset['indexer'], rate: number, amount: number, start: string, end: string) {
   const outcome = computeAsset(
-    { type: a.type, indexer, rate: rate / 100, amount, incentivized: a.incentivized },
+    { type: a.type, indexer, rate: rate / 100, amount, incentivized: a.incentivized, startDate: start },
     termFn(start, end),
     ind,
   );
   if (!outcome.ok) throw new Error(outcome.error);
   return outcome.value;
 }
+
+afterEach(() => vi.useRealTimers());
 
 describe('simAssetValueAt', () => {
   it('uses the primary rate until maturity and the reinvestment rate after it', () => {
@@ -70,8 +72,8 @@ describe('simAssetValueAt', () => {
     expect(outcome.value).toBeCloseTo(expected.net, 8);
   });
 
-  it('keeps exempt assets untaxed in both phases', () => {
-    const a = asset({ type: 'LCA', maturity: addDays(from, 365) });
+  it('keeps incentivized DEB untaxed in both phases', () => {
+    const a = asset({ type: 'DEB', incentivized: true, maturity: addDays(from, 365) });
     const horizon = addDays(from, 730);
 
     const first = compute(a, a.indexer, a.rate!, a.amount!, from, a.maturity);
@@ -84,6 +86,53 @@ describe('simAssetValueAt', () => {
     const outcome = simAssetValueAt(a, horizon, termFn, ind);
     if (!outcome.ok) throw new Error(outcome.error);
     expect(outcome.value).toBeCloseTo(second.net, 8);
+  });
+
+  it('primary exempt in 2026, reinvestment taxed in 2028', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 18, 12));
+    const a = asset({ type: 'LCA', maturity: '2028-01-01', reinvestIndexer: 'CDI_PCT', reinvestRate: 100 });
+    const horizon = '2030-01-01';
+    const from = today();
+
+    const first = compute(a, a.indexer, a.rate!, a.amount!, from, a.maturity);
+    const second = compute(a, a.reinvestIndexer, a.reinvestRate!, first.net, a.maturity, horizon);
+    expect(first.ir).toBe(0);
+    expect(second.irRate).toBe(0.05);
+    expect(second.ir).toBeCloseTo(second.grossGain * 0.05, 10);
+
+    const outcome = simAssetValueAt(a, horizon, termFn, ind);
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.value).toBeCloseTo(second.net, 8);
+  });
+
+  it('both phases taxed at 5% from 2027', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2027, 0, 1, 12));
+    const a = asset({ type: 'LCA', maturity: '2029-01-01', reinvestRate: 100 });
+    const horizon = '2031-01-01';
+    const from = today();
+
+    const first = compute(a, a.indexer, a.rate!, a.amount!, from, a.maturity);
+    const second = compute(a, a.reinvestIndexer, a.reinvestRate!, first.net, a.maturity, horizon);
+    expect(first.irRate).toBe(0.05);
+    expect(second.irRate).toBe(0.05);
+    expect(first.ir).toBeCloseTo(first.grossGain * 0.05, 10);
+    expect(second.ir).toBeCloseTo(second.grossGain * 0.05, 10);
+
+    const outcome = simAssetValueAt(a, horizon, termFn, ind);
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.value).toBeCloseTo(second.net, 8);
+  });
+
+  it('keeps incentivized DEB exempt after reinvestment in 2028', () => {
+    const a = asset({ type: 'DEB', incentivized: true, maturity: '2028-01-01', reinvestRate: 100 });
+    const horizon = '2030-01-01';
+
+    const first = compute(a, a.indexer, a.rate!, a.amount!, '2027-06-01', a.maturity);
+    const second = compute(a, a.reinvestIndexer, a.reinvestRate!, first.net, a.maturity, horizon);
+    expect(first.ir).toBe(0);
+    expect(second.ir).toBe(0);
   });
 });
 
